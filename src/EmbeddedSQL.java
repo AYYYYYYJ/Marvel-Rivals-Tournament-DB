@@ -1,0 +1,555 @@
+/*
+ * RivalsScrimDB Java Console Interface
+ * CS 166 - University of California, Riverside
+ * Target DBMS: PostgreSQL
+ */
+
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.ResultSetMetaData;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.List;
+
+public class EmbeddedSQL {
+
+    private Connection _connection = null;
+    static BufferedReader in = new BufferedReader(new InputStreamReader(System.in));
+
+    public EmbeddedSQL(String dbname, String dbport, String user, String passwd) throws SQLException {
+        System.out.print("Connecting to database...");
+        try {
+            String url = "jdbc:postgresql://localhost:" + dbport + "/" + dbname;
+            System.out.println("Connection URL: " + url + "\n");
+            this._connection = DriverManager.getConnection(url, user, passwd);
+            System.out.println("Done");
+        } catch (Exception e) {
+            System.err.println("Error - Unable to Connect to Database: " + e.getMessage());
+            System.out.println("Make sure you started postgres on this machine");
+            System.exit(-1);
+        }
+    }
+
+    public int executePreparedQuery(PreparedStatement pstmt) throws SQLException {
+            try (ResultSet rs = pstmt.executeQuery()) {
+                ResultSetMetaData rsmd = rs.getMetaData();
+                int numCol = rsmd.getColumnCount();
+    
+                String[] headers = new String[numCol];
+                int[] widths = new int[numCol];
+                for (int i = 0; i < numCol; i++) {
+                    headers[i] = rsmd.getColumnLabel(i + 1);
+                    widths[i] = headers[i].length();
+                }
+    
+                List<String[]> rows = new ArrayList<>();
+                while (rs.next()) {
+                    String[] row = new String[numCol];
+                    for (int i = 0; i < numCol; i++) {
+                        String val = rs.getString(i + 1);
+                        if (val == null) {
+                            val = "NULL";
+                        }
+                        row[i] = val;
+                        if (val.length() > widths[i]) {
+                            widths[i] = val.length();
+                        }
+                    }
+                    rows.add(row);
+                }
+    
+                if (rows.isEmpty()) {
+                    System.out.println("(No matching rows found)");
+                    return 0;
+                }
+    
+                int totalWidth = 0;
+                for (int w : widths) {
+                    totalWidth += w + 3;
+                }
+                String divider = new String(new char[Math.max(0, totalWidth - 3)]).replace('\0', '-');
+    
+                System.out.println(divider);
+                for (int i = 0; i < numCol; i++) {
+                    System.out.printf("%-" + (widths[i] + 3) + "s", headers[i]);
+                }
+                System.out.println();
+                System.out.println(divider);
+    
+                for (String[] row : rows) {
+                    for (int i = 0; i < numCol; i++) {
+                        System.out.printf("%-" + (widths[i] + 3) + "s", row[i]);
+                    }
+                    System.out.println();
+                }
+                System.out.println(divider);
+    
+                return rows.size();
+            }
+    }
+
+    public static void handleSqlError(SQLException ex) {
+        String state = ex.getSQLState();
+        System.err.println("\n[DATABASE INTEGRITY ERROR]");
+        if ("23505".equals(state)) {
+            System.err.println("Duplicate Record Violation: A record with that unique key already exists.");
+        } else if ("23503".equals(state)) {
+            System.err.println("Referential Integrity Violation: Referenced ID does not exist, or record is still referenced by active rosters/matches.");
+        } else if ("23514".equals(state)) {
+            System.err.println("Check Constraint Violation: Value violates allowed domain rules (role, non-negative stats, or distinct factions).");
+        } else {
+            System.err.println("Database Rule / Trigger Violation: " + ex.getMessage());
+        }
+    }
+
+    public void cleanup() {
+        try {
+            if (this._connection != null) {
+                this._connection.close();
+            }
+        } catch (SQLException ignored) {}
+    }
+
+    public static void main(String[] args) {
+        if (args.length != 3) {
+            System.err.println("Usage: java -cp src/bin:lib/pg73jdbc3.jar " + EmbeddedSQL.class.getName() + " <dbname> <port> <user>");
+            return;
+        }
+
+        Greeting();
+        EmbeddedSQL esql = null;
+        try {
+            Class.forName("org.postgresql.Driver").newInstance();
+            String dbname = args[0];
+            String dbport = args[1];
+            String user = args[2];
+            esql = new EmbeddedSQL(dbname, dbport, user, "");
+
+            boolean keepon = true;
+            while (keepon) {
+                System.out.println("\nMAIN MENU — RivalsScrimDB");
+                System.out.println("-------------------------");
+                System.out.println("--- CRUD OPERATIONS ---");
+                System.out.println(" 1. Register New Faction + Initial Captain ");
+                System.out.println(" 2. Insert New Player into Faction");
+                System.out.println(" 3. Search Players by Name / Role");
+                System.out.println(" 4. Update Player Role or Faction Transfer");
+                System.out.println(" 5. Delete Player or Faction");
+                System.out.println(" 6. Log Map Hero Ban / Protect");
+                System.out.println("--- ANALYTICAL REPORTS ---");
+                System.out.println(" 7. Query 1: Head-to-Head Series Summary Between Two Factions");
+                System.out.println(" 8. Query 2: Hero Win Rate & Avg Output by Game Mode");
+                System.out.println(" 9. Query 3: Top Fragging Duelists by K/D & Dmg/10m");
+                System.out.println("10. Query 4: Unplayed or Zero-Win Heroes");
+                System.out.println("11. Query 5: Vanguard Anchor Value > Team Avg Damage Taken");
+                System.out.println("12. Query 6: Support Sustain Discrepancy (Lost Despite Out-Healing)");
+                System.out.println("13. Query 7: Factions Competing on ALL Game Modes");
+                System.out.println(" 0. < EXIT");
+
+                switch (readChoice()) {
+                    case 1: createFactionWithCaptain(esql); break;
+                    case 2: insertPlayer(esql); break;
+                    case 3: searchPlayers(esql); break;
+                    case 4: updatePlayer(esql); break;
+                    case 5: deleteRecord(esql); break;
+                    case 6: insertDraftAction(esql); break;
+                    case 7: Query1(esql); break;
+                    case 8: Query2(esql); break;
+                    case 9: Query3(esql); break;
+                    case 10: Query4(esql); break;
+                    case 11: Query5(esql); break;
+                    case 12: Query6(esql); break;
+                    case 13: Query7(esql); break;
+                    case 0: keepon = false; break;
+                    default: System.out.println("Unrecognized choice!"); break;
+                }
+            }
+        } catch (Exception e) {
+            System.err.println(e.getMessage());
+        } finally {
+            try {
+                if (esql != null) {
+                    System.out.print("Disconnecting from database...");
+                    esql.cleanup();
+                    System.out.println("Done\n\nBye !");
+                }
+            } catch (Exception ignored) {}
+        }
+    }
+
+    public static void Greeting() {
+        System.out.println(
+            "\n\n*******************************************************\n" +
+            "           RivalsScrimDB User Interface                \n" +
+            "*******************************************************\n");
+    }
+
+    public static int readChoice() {
+        int input;
+        do {
+            System.out.print("Please make your choice: ");
+            try {
+                input = Integer.parseInt(in.readLine().trim());
+                break;
+            } catch (Exception e) {
+                System.out.println("Your input is invalid!");
+            }
+        } while (true);
+        return input;
+    }
+
+    public static int readInt(String prompt) {
+        while (true) {
+            System.out.print(prompt);
+            try {
+                return Integer.parseInt(in.readLine().trim());
+            } catch (Exception e) {
+                System.out.println("Invalid integer. Please try again.");
+            }
+        }
+    }
+
+    public static String readString(String prompt) throws Exception {
+        System.out.print(prompt);
+        return in.readLine().trim();
+    }
+
+    // 1. Atomic Transaction: Faction + Captain (enforces 1:N total participation)
+    public static void createFactionWithCaptain(EmbeddedSQL esql) {
+        String sqlFaction = "INSERT INTO FACTION (team_name, tag, region, coach_name) VALUES (?, ?, ?, ?) RETURNING faction_id";
+        String sqlPlayer = "INSERT INTO PLAYER (in_game_name, tagline, discord_handle, primary_role, faction_id) VALUES (?, ?, ?, ?, ?)";
+        try {
+            String teamName = readString("\tTeam Name: ");
+            String tag = readString("\tTag (e.g., TITAN): ");
+            String region = readString("\tRegion (e.g., North America): ");
+            String coach = readString("\tCoach Name (optional): ");
+            String ign = readString("\tCaptain In-Game Name: ");
+            String tagline = readString("\tCaptain Tagline: ");
+            String discord = readString("\tCaptain Discord (optional): ");
+            String role = readString("\tCaptain Role (Vanguard/Duelist/Strategist): ");
+
+            if (teamName.isEmpty() || ign.isEmpty() || tagline.isEmpty()) {
+                System.out.println("Validation Error: Team Name, Captain IGN, and Tagline are required.");
+                return;
+            }
+
+            esql._connection.setAutoCommit(false);
+            try {
+                int factionId;
+                try (PreparedStatement psF = esql._connection.prepareStatement(sqlFaction)) {
+                    psF.setString(1, teamName);
+                    psF.setString(2, tag);
+                    psF.setString(3, region);
+                    psF.setString(4, coach.isEmpty() ? null : coach);
+                    try (ResultSet rs = psF.executeQuery()) {
+                        rs.next();
+                        factionId = rs.getInt(1);
+                    }
+                }
+                try (PreparedStatement psP = esql._connection.prepareStatement(sqlPlayer)) {
+                    psP.setString(1, ign);
+                    psP.setString(2, tagline);
+                    psP.setString(3, discord.isEmpty() ? null : discord);
+                    psP.setString(4, role);
+                    psP.setInt(5, factionId);
+                    psP.executeUpdate();
+                }
+                esql._connection.commit();
+                System.out.println("Transaction Committed! Created Faction ID " + factionId + " with Captain " + ign + ".");
+            } catch (SQLException ex) {
+                esql._connection.rollback();
+                handleSqlError(ex);
+            } finally {
+                esql._connection.setAutoCommit(true);
+            }
+        } catch (Exception e) {
+            System.err.println(e.getMessage());
+        }
+    }
+
+    // 2. Insert Player
+    public static void insertPlayer(EmbeddedSQL esql) {
+        String sql = "INSERT INTO PLAYER (in_game_name, tagline, discord_handle, primary_role, faction_id) VALUES (?, ?, ?, ?, ?)";
+        try (PreparedStatement pstmt = esql._connection.prepareStatement(sql)) {
+            String ign = readString("\tIn-Game Name: ");
+            String tagline = readString("\tTagline: ");
+            String discord = readString("\tDiscord Handle (optional): ");
+            String role = readString("\tPrimary Role (Vanguard/Duelist/Strategist): ");
+            int factionId = readInt("\tFaction ID: ");
+
+            if (ign.isEmpty() || tagline.isEmpty()) {
+                System.out.println("Validation Error: IGN and Tagline cannot be empty.");
+                return;
+            }
+
+            pstmt.setString(1, ign);
+            pstmt.setString(2, tagline);
+            pstmt.setString(3, discord.isEmpty() ? null : discord);
+            pstmt.setString(4, role);
+            pstmt.setInt(5, factionId);
+            pstmt.executeUpdate();
+            System.out.println("Player inserted successfully!");
+        } catch (SQLException ex) {
+            handleSqlError(ex);
+        } catch (Exception e) {
+            System.err.println(e.getMessage());
+        }
+    }
+
+    // 3. Search Players across PLAYER and FACTION
+    public static void searchPlayers(EmbeddedSQL esql) {
+        try {
+            String nameFilter = readString("\tEnter IGN search filter (leave blank for all): ");
+            String roleFilter = readString("\tEnter Role filter (Vanguard/Duelist/Strategist or ALL): ").toUpperCase();
+
+            String sql = "SELECT p.player_id, p.in_game_name, p.tagline, p.primary_role, f.faction_id, f.team_name, f.tag " +
+                         "FROM PLAYER p JOIN FACTION f ON p.faction_id = f.faction_id " +
+                         "WHERE LOWER(p.in_game_name) LIKE LOWER(?) " +
+                         (roleFilter.equals("ALL") || roleFilter.isEmpty() ? "" : "AND UPPER(p.primary_role) = ? ") +
+                         "ORDER BY f.team_name, p.in_game_name";
+
+            try (PreparedStatement pstmt = esql._connection.prepareStatement(sql)) {
+                pstmt.setString(1, "%" + nameFilter + "%");
+                if (!roleFilter.equals("ALL") && !roleFilter.isEmpty()) {
+                    pstmt.setString(2, roleFilter);
+                }
+                int rowCount = esql.executePreparedQuery(pstmt);
+                System.out.println("total row(s): " + rowCount);
+            }
+        } catch (SQLException ex) {
+            handleSqlError(ex);
+        } catch (Exception e) {
+            System.err.println(e.getMessage());
+        }
+    }
+
+    // 4. Update Player
+    public static void updatePlayer(EmbeddedSQL esql) {
+        String sql = "UPDATE PLAYER SET primary_role = ?, faction_id = ? WHERE player_id = ?";
+        try (PreparedStatement pstmt = esql._connection.prepareStatement(sql)) {
+            int playerId = readInt("\tEnter Player ID to update: ");
+            String newRole = readString("\tEnter New Role (Vanguard/Duelist/Strategist): ");
+            int newFactionId = readInt("\tEnter New Faction ID: ");
+
+            pstmt.setString(1, newRole);
+            pstmt.setInt(2, newFactionId);
+            pstmt.setInt(3, playerId);
+            int rows = pstmt.executeUpdate();
+            System.out.println(rows > 0 ? "Player updated successfully!" : "No player found with ID " + playerId);
+        } catch (SQLException ex) {
+            handleSqlError(ex);
+        } catch (Exception e) {
+            System.err.println(e.getMessage());
+        }
+    }
+
+    // 5. Delete Record (Demonstrates ON DELETE RESTRICT)
+    public static void deleteRecord(EmbeddedSQL esql) {
+        try {
+            int choice = readInt("\tDelete (1) Player or (2) Faction? ");
+            int id = readInt("\tEnter Target ID to delete: ");
+            String sql = (choice == 1) ? "DELETE FROM PLAYER WHERE player_id = ?" : "DELETE FROM FACTION WHERE faction_id = ?";
+
+            try (PreparedStatement pstmt = esql._connection.prepareStatement(sql)) {
+                pstmt.setInt(1, id);
+                int rows = pstmt.executeUpdate();
+                System.out.println(rows > 0 ? "Record deleted successfully." : "Record ID not found.");
+            }
+        } catch (SQLException ex) {
+            handleSqlError(ex);
+        }
+    }
+
+    // 6. Insert Map Hero Ban/Protect (Tests PL/pgSQL Trigger)
+    public static void insertDraftAction(EmbeddedSQL esql) {
+        String sql = "INSERT INTO MAP_HERO_ACTION (game_id, faction_id, hero_id, action_type, action_order) VALUES (?, ?, ?, ?, ?)";
+        try (PreparedStatement pstmt = esql._connection.prepareStatement(sql)) {
+            int gameId = readInt("\tGame ID: ");
+            int factionId = readInt("\tFaction ID: ");
+            int heroId = readInt("\tHero ID: ");
+            String type = readString("\tAction Type (BAN/PROTECT): ").toUpperCase();
+            int order = readInt("\tAction Order (1, 2, ...): ");
+
+            pstmt.setInt(1, gameId);
+            pstmt.setInt(2, factionId);
+            pstmt.setInt(3, heroId);
+            pstmt.setString(4, type);
+            pstmt.setInt(5, order);
+            pstmt.executeUpdate();
+            System.out.println("Draft action recorded!");
+        } catch (SQLException ex) {
+            handleSqlError(ex);
+        } catch (Exception e) {
+            System.err.println(e.getMessage());
+        }
+    }
+
+    // Query 1: Calculate the overall map win/loss record and average game 
+    // duration between two specified factions across all scrimmage sets (Aggregation + Joins)
+    public static void Query1(EmbeddedSQL esql) {
+        String sql = "SELECT f1.team_name AS faction_1, f2.team_name AS faction_2, " +
+                     "COUNT(mg.game_id) AS total_maps, " +
+                     "SUM(CASE WHEN mg.winning_faction_id = f1.faction_id THEN 1 ELSE 0 END) AS faction_1_wins, " +
+                     "SUM(CASE WHEN mg.winning_faction_id = f2.faction_id THEN 1 ELSE 0 END) AS faction_2_wins, " +
+                     "ROUND(AVG(mg.duration_seconds), 1) AS avg_duration_sec " +
+                     "FROM SCRIM_SET ss " +
+                     "JOIN MAP_GAME mg ON ss.scrim_id = mg.scrim_id " +
+                     "JOIN FACTION f1 ON f1.faction_id = ? " +
+                     "JOIN FACTION f2 ON f2.faction_id = ? " +
+                     "WHERE ((ss.host_faction_id = f1.faction_id AND ss.opponent_faction_id = f2.faction_id) " +
+                     "    OR (ss.host_faction_id = f2.faction_id AND ss.opponent_faction_id = f1.faction_id)) " +
+                     "  AND mg.winning_faction_id IS NOT NULL " +
+                     "GROUP BY f1.team_name, f2.team_name";
+        try (PreparedStatement pstmt = esql._connection.prepareStatement(sql)) {
+            int f1 = readInt("\tEnter First Faction ID: ");
+            int f2 = readInt("\tEnter Second Faction ID: ");
+            pstmt.setInt(1, f1);
+            pstmt.setInt(2, f2);
+            System.out.println("total row(s): " + esql.executePreparedQuery(pstmt));
+        } catch (SQLException ex) {
+            handleSqlError(ex);
+        }
+    }
+
+    // Query 2: Identify win rate, total picks, and average damage/healing 
+    // for each HERO grouped by MAP.game_mode (Multi-Table Join + Aggregation)
+    public static void Query2(EmbeddedSQL esql) {
+        String sql = "SELECT h.hero_name, h.role, m.game_mode, COUNT(*) AS total_picks, " +
+                     "ROUND(100.0 * SUM(CASE WHEN p.faction_id = mg.winning_faction_id THEN 1 ELSE 0 END) / COUNT(*), 1) AS win_rate_pct, " +
+                     "ROUND(AVG(pmp.damage_dealt), 0) AS avg_damage, " +
+                     "ROUND(AVG(pmp.healing_done), 0) AS avg_healing " +
+                     "FROM PLAYER_MAP_PERF pmp " +
+                     "JOIN HERO h ON pmp.hero_id = h.hero_id " +
+                     "JOIN PLAYER p ON pmp.player_id = p.player_id " +
+                     "JOIN MAP_GAME mg ON pmp.game_id = mg.game_id " +
+                     "JOIN MAP m ON mg.map_id = m.map_id " +
+                     "WHERE mg.winning_faction_id IS NOT NULL " +
+                     "GROUP BY h.hero_name, h.role, m.game_mode " +
+                     "HAVING COUNT(*) >= 5 " +
+                     "ORDER BY win_rate_pct DESC, total_picks DESC";
+        try (PreparedStatement pstmt = esql._connection.prepareStatement(sql)) {
+            System.out.println("total row(s): " + esql.executePreparedQuery(pstmt));
+        } catch (SQLException ex) {
+            handleSqlError(ex);
+        }
+    }
+
+    // Query 3: Rank players in the Duelist role based on K/D ratio and average
+    // damage per 10 minutes with at least 3 maps played (Subquery + Grouping + Ranking)
+    public static void Query3(EmbeddedSQL esql) {
+        String sql = "SELECT stats.in_game_name, stats.team, stats.maps_played, stats.kd_ratio, stats.dmg_per_10m " +
+                     "FROM ( " +
+                     "    SELECT p.player_id, p.in_game_name, f.tag AS team, " +
+                     "           COUNT(pmp.game_id) AS maps_played, " +
+                     "           ROUND(SUM(pmp.eliminations)::NUMERIC / GREATEST(SUM(pmp.deaths), 1), 2) AS kd_ratio, " +
+                     "           ROUND(AVG(pmp.damage_dealt * 600.0 / mg.duration_seconds), 0) AS dmg_per_10m " +
+                     "    FROM PLAYER p " +
+                     "    JOIN FACTION f ON p.faction_id = f.faction_id " +
+                     "    JOIN PLAYER_MAP_PERF pmp ON p.player_id = pmp.player_id " +
+                     "    JOIN MAP_GAME mg ON pmp.game_id = mg.game_id " +
+                     "    WHERE p.primary_role = 'Duelist' " +
+                     "    GROUP BY p.player_id, p.in_game_name, f.tag " +
+                     "    HAVING COUNT(pmp.game_id) >= 3 " +
+                     ") stats " +
+                     "ORDER BY stats.kd_ratio DESC, stats.dmg_per_10m DESC";
+        try (PreparedStatement pstmt = esql._connection.prepareStatement(sql)) {
+            System.out.println("total row(s): " + esql.executePreparedQuery(pstmt));
+        } catch (SQLException ex) {
+            handleSqlError(ex);
+        }
+    }
+
+    // Query 4: Identify all heroes in HERO that have never been picked in a 
+    // scrim OR have zero recorded wins across all logged matches (Left Outer Join)
+    public static void Query4(EmbeddedSQL esql) {
+        String sql = "SELECT h.hero_id, h.hero_name, h.role, " +
+                     "COUNT(pmp.perf_id) AS total_picks, " +
+                     "COALESCE(SUM(CASE WHEN p.faction_id = mg.winning_faction_id THEN 1 ELSE 0 END), 0) AS total_wins " +
+                     "FROM HERO h " +
+                     "LEFT JOIN PLAYER_MAP_PERF pmp ON h.hero_id = pmp.hero_id " +
+                     "LEFT JOIN PLAYER p ON pmp.player_id = p.player_id " +
+                     "LEFT JOIN MAP_GAME mg ON pmp.game_id = mg.game_id " +
+                     "GROUP BY h.hero_id, h.hero_name, h.role " +
+                     "HAVING COUNT(pmp.perf_id) = 0 " +
+                     "    OR COALESCE(SUM(CASE WHEN p.faction_id = mg.winning_faction_id THEN 1 ELSE 0 END), 0) = 0 " +
+                     "ORDER BY total_picks ASC, h.hero_name";
+        try (PreparedStatement pstmt = esql._connection.prepareStatement(sql)) {
+            System.out.println("total row(s): " + esql.executePreparedQuery(pstmt));
+        } catch (SQLException ex) {
+            handleSqlError(ex);
+        }
+    }
+
+    // Query 5: Find Vanguard players whose average damage_mitigated per match 
+    // exceeds their team's average damage taken across the same set of games 
+    // (Correlated Subquery)
+    public static void Query5(EmbeddedSQL esql) {
+        String sql = "SELECT p.in_game_name, f.team_name, COUNT(pmp.game_id) AS games_played, " +
+                     "ROUND(AVG(pmp.damage_mitigated), 0) AS avg_damage_mitigated " +
+                     "FROM PLAYER p " +
+                     "JOIN FACTION f ON p.faction_id = f.faction_id " +
+                     "JOIN PLAYER_MAP_PERF pmp ON p.player_id = pmp.player_id " +
+                     "WHERE p.primary_role = 'Vanguard' " +
+                     "GROUP BY p.player_id, p.in_game_name, f.faction_id, f.team_name " +
+                     "HAVING AVG(pmp.damage_mitigated) > ( " +
+                     "    SELECT AVG(opp_perf.damage_dealt) " +
+                     "    FROM PLAYER_MAP_PERF opp_perf " +
+                     "    JOIN PLAYER opp_p ON opp_perf.player_id = opp_p.player_id " +
+                     "    WHERE opp_p.faction_id <> f.faction_id " +
+                     "      AND opp_perf.game_id IN ( " +
+                     "          SELECT pmp_sub.game_id FROM PLAYER_MAP_PERF pmp_sub WHERE pmp_sub.player_id = p.player_id " +
+                     "      ) " +
+                     ") " +
+                     "ORDER BY avg_damage_mitigated DESC";
+        try (PreparedStatement pstmt = esql._connection.prepareStatement(sql)) {
+            System.out.println("total row(s): " + esql.executePreparedQuery(pstmt));
+        } catch (SQLException ex) {
+            handleSqlError(ex);
+        }
+    }
+
+    // Query 6: Retrieve games where a faction lost despite its Strategist 
+    // players out-healing the opposing faction's Strategist players 
+    // (Set Comparison + Conditional Aggregation)
+    public static void Query6(EmbeddedSQL esql) {
+        String sql = "SELECT mg.game_id, m.map_name, loser.team_name AS losing_team, winner.team_name AS winning_team, " +
+                     "SUM(CASE WHEN p.faction_id <> mg.winning_faction_id THEN pmp.healing_done ELSE 0 END) AS loser_strategist_heal, " +
+                     "SUM(CASE WHEN p.faction_id = mg.winning_faction_id THEN pmp.healing_done ELSE 0 END) AS winner_strategist_heal " +
+                     "FROM MAP_GAME mg " +
+                     "JOIN SCRIM_SET ss ON mg.scrim_id = ss.scrim_id " +
+                     "JOIN MAP m ON mg.map_id = m.map_id " +
+                     "JOIN PLAYER_MAP_PERF pmp ON mg.game_id = pmp.game_id " +
+                     "JOIN PLAYER p ON pmp.player_id = p.player_id " +
+                     "JOIN HERO h ON pmp.hero_id = h.hero_id " +
+                     "JOIN FACTION winner ON mg.winning_faction_id = winner.faction_id " +
+                     "JOIN FACTION loser ON loser.faction_id = (CASE WHEN ss.host_faction_id = mg.winning_faction_id THEN ss.opponent_faction_id ELSE ss.host_faction_id END) " +
+                     "WHERE mg.winning_faction_id IS NOT NULL " +
+                     "  AND h.role = 'Strategist' " +
+                     "GROUP BY mg.game_id, m.map_name, loser.team_name, winner.team_name " +
+                     "HAVING SUM(CASE WHEN p.faction_id <> mg.winning_faction_id THEN pmp.healing_done ELSE 0 END) > " +
+                     "       SUM(CASE WHEN p.faction_id = mg.winning_faction_id THEN pmp.healing_done ELSE 0 END)";
+        try (PreparedStatement pstmt = esql._connection.prepareStatement(sql)) {
+            System.out.println("total row(s): " + esql.executePreparedQuery(pstmt));
+        } catch (SQLException ex) {
+            handleSqlError(ex);
+        }
+    }
+
+    // Query 7: Find factions that have competed across every available map 
+    // game mode (Universal Condition / Relational Division)
+    public static void Query7(EmbeddedSQL esql) {
+        String sql = "SELECT f.faction_id, f.team_name, f.tag FROM FACTION f WHERE NOT EXISTS (" +
+                     "SELECT DISTINCT m.game_mode FROM MAP m EXCEPT SELECT DISTINCT m2.game_mode " +
+                     "FROM MAP_GAME mg JOIN MAP m2 ON mg.map_id = m2.map_id JOIN SCRIM_SET ss ON mg.scrim_id = ss.scrim_id " +
+                     "WHERE ss.host_faction_id = f.faction_id OR ss.opponent_faction_id = f.faction_id)";
+        try (PreparedStatement pstmt = esql._connection.prepareStatement(sql)) {
+            System.out.println("total row(s): " + esql.executePreparedQuery(pstmt));
+        } catch (SQLException ex) {
+            handleSqlError(ex);
+        }
+    }
+} // end class EmbeddedSQL
