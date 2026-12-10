@@ -92,19 +92,47 @@ public class EmbeddedSQL {
             }
     }
 
+
+    
     public static void handleSqlError(SQLException ex) {
         String state = ex.getSQLState();
-        System.err.println("\n[DATABASE INTEGRITY ERROR]");
-        if ("23505".equals(state)) {
-            System.err.println("Duplicate Record Violation: A record with that unique key already exists.");
-        } else if ("23503".equals(state)) {
-            System.err.println("Referential Integrity Violation: Referenced ID does not exist, or record is still referenced by active rosters/matches.");
+        String message = ex.getMessage();
+
+        System.err.println("\n[DATABASE ERROR]");
+
+        if ("23503".equals(state) || (message != null && message.contains("player_faction_id_fkey"))) {
+
+            System.err.println("Foreign Key Error:");
+            System.err.println("The faction ID you entered does not exist.");
+            System.err.println("Please enter an existing faction ID.");
+
+        } else if ("23505".equals(state)) {
+            System.err.println("Duplicate Entry:");
+            System.err.println("A record with that unique value already exists.");
+
         } else if ("23514".equals(state)) {
-            System.err.println("Check Constraint Violation: Value violates allowed domain rules (role, non-negative stats, or distinct factions).");
+            System.err.println("Invalid Value:");
+            System.err.println("One or more values violate a database rule.");
+
+        } else if ("23502".equals(state)) {
+            System.err.println("Missing Required Information:");
+            System.err.println("A required field cannot be empty.");
+
+        } else if ("22001".equals(state)) {
+            System.err.println("Input Too Long:");
+            System.err.println("One of the values exceeds the allowed length.");
+
+        } else if ("22P02".equals(state)) {
+            System.err.println("Invalid Input Format:");
+            System.err.println("Please enter a value in the correct format.");
+
         } else {
-            System.err.println("Database Rule / Trigger Violation: " + ex.getMessage());
+            System.err.println("An unexpected database error occurred.");
+            System.err.println("SQLState: " + state);
+            System.err.println("Details: " + message);
         }
     }
+
 
     public void cleanup() {
         try {
