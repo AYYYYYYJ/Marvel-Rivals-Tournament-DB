@@ -136,18 +136,21 @@ public class EmbeddedSQL {
                 System.out.println("--- CRUD OPERATIONS ---");
                 System.out.println(" 1. Register New Faction + Initial Captain ");
                 System.out.println(" 2. Insert New Player into Faction");
-                System.out.println(" 3. Search Players by Name / Role");
+                System.out.println(" 3. Search Players by Name/Role");
                 System.out.println(" 4. Update Player Role or Faction Transfer");
-                System.out.println(" 5. Delete Player or Faction");
-                System.out.println(" 6. Log Map Hero Ban / Protect");
+                System.out.println(" 5. Delete Record");
+                System.out.println(" 6. Log Map Hero Ban/Protect");
+                System.out.println(" 7. Schedule/Log Scrim-Set");
+                System.out.println(" 8. View Scrim Sets");
+                System.out.println(" 9. Log Completed Map Game (Past Scrim)");
                 System.out.println("--- ANALYTICAL REPORTS ---");
-                System.out.println(" 7. Query 1: Head-to-Head Series Summary Between Two Factions");
-                System.out.println(" 8. Query 2: Hero Win Rate & Avg Output by Game Mode");
-                System.out.println(" 9. Query 3: Top Fragging Duelists by K/D & Dmg/10m");
-                System.out.println("10. Query 4: Unplayed or Zero-Win Heroes");
-                System.out.println("11. Query 5: Vanguard Anchor Value > Team Avg Damage Taken");
-                System.out.println("12. Query 6: Support Sustain Discrepancy (Lost Despite Out-Healing)");
-                System.out.println("13. Query 7: Factions Competing on ALL Game Modes");
+                System.out.println("10. Query 1: Head-to-Head Series Summary Between Two Factions");
+                System.out.println("11. Query 2: Hero Win Rate & Avg Output by Game Mode");
+                System.out.println("12. Query 3: Top Fragging Duelists by K/D & Dmg/10m");
+                System.out.println("13. Query 4: Unplayed or Zero-Win Heroes");
+                System.out.println("14. Query 5: Vanguard Anchor Value > Team Avg Damage Taken");
+                System.out.println("15. Query 6: Support Sustain Discrepancy (Lost Despite Out-Healing)");
+                System.out.println("16. Query 7: Factions Competing on ALL Game Modes");
                 System.out.println(" 0. < EXIT");
 
                 switch (readChoice()) {
@@ -157,13 +160,16 @@ public class EmbeddedSQL {
                     case 4: updatePlayer(esql); break;
                     case 5: deleteRecord(esql); break;
                     case 6: insertDraftAction(esql); break;
-                    case 7: Query1(esql); break;
-                    case 8: Query2(esql); break;
-                    case 9: Query3(esql); break;
-                    case 10: Query4(esql); break;
-                    case 11: Query5(esql); break;
-                    case 12: Query6(esql); break;
-                    case 13: Query7(esql); break;
+                    case 7: scheduleScrimSet(esql); break;
+                    case 8: viewScrimSets(esql); break;
+                    case 9: logMapGame(esql); break;
+                    case 10: Query1(esql); break;
+                    case 11: Query2(esql); break;
+                    case 12: Query3(esql); break;
+                    case 13: Query4(esql); break;
+                    case 14: Query5(esql); break;
+                    case 15: Query6(esql); break;
+                    case 16: Query7(esql); break;
                     case 0: keepon = false; break;
                     default: System.out.println("Unrecognized choice!"); break;
                 }
@@ -218,7 +224,7 @@ public class EmbeddedSQL {
         return in.readLine().trim();
     }
 
-    // 1. Atomic Transaction: Faction + Captain (enforces 1:N total participation)
+    // Atomic Transaction: Faction + Captain (enforces 1:N total participation)
     public static void createFactionWithCaptain(EmbeddedSQL esql) {
         String sqlFaction = "INSERT INTO FACTION (team_name, tag, region, coach_name) VALUES (?, ?, ?, ?) RETURNING faction_id";
         String sqlPlayer = "INSERT INTO PLAYER (in_game_name, tagline, discord_handle, primary_role, faction_id) VALUES (?, ?, ?, ?, ?)";
@@ -271,7 +277,7 @@ public class EmbeddedSQL {
         }
     }
 
-    // 2. Insert Player
+    // Insert Player
     public static void insertPlayer(EmbeddedSQL esql) {
         String sql = "INSERT INTO PLAYER (in_game_name, tagline, discord_handle, primary_role, faction_id) VALUES (?, ?, ?, ?, ?)";
         try (PreparedStatement pstmt = esql._connection.prepareStatement(sql)) {
@@ -300,7 +306,7 @@ public class EmbeddedSQL {
         }
     }
 
-    // 3. Search Players across PLAYER and FACTION
+    // Search Players across PLAYER and FACTION
     public static void searchPlayers(EmbeddedSQL esql) {
         try {
             String nameFilter = readString("\tEnter IGN search filter (leave blank for all): ");
@@ -327,7 +333,7 @@ public class EmbeddedSQL {
         }
     }
 
-    // 4. Update Player
+    // Update Player
     public static void updatePlayer(EmbeddedSQL esql) {
         String sql = "UPDATE PLAYER SET primary_role = ?, faction_id = ? WHERE player_id = ?";
         try (PreparedStatement pstmt = esql._connection.prepareStatement(sql)) {
@@ -347,24 +353,41 @@ public class EmbeddedSQL {
         }
     }
 
-    // 5. Delete Record (Demonstrates ON DELETE RESTRICT)
+    // Delete Record (Demonstrates ON DELETE RESTRICT)
     public static void deleteRecord(EmbeddedSQL esql) {
         try {
-            int choice = readInt("\tDelete (1) Player or (2) Faction? ");
+            int choice = readInt("\tDelete (1) Player, (2) Faction, or (3) Scheduled Scrim Set? ");
             int id = readInt("\tEnter Target ID to delete: ");
-            String sql = (choice == 1) ? "DELETE FROM PLAYER WHERE player_id = ?" : "DELETE FROM FACTION WHERE faction_id = ?";
 
-            try (PreparedStatement pstmt = esql._connection.prepareStatement(sql)) {
-                pstmt.setInt(1, id);
-                int rows = pstmt.executeUpdate();
-                System.out.println(rows > 0 ? "Record deleted successfully." : "Record ID not found.");
+            if (choice == 1 || choice == 2) {
+                String sql = (choice == 1)
+                        ? "DELETE FROM PLAYER WHERE player_id = ?"
+                        : "DELETE FROM FACTION WHERE faction_id = ?";
+                try (PreparedStatement pstmt = esql._connection.prepareStatement(sql)) {
+                    pstmt.setInt(1, id);
+                    int rows = pstmt.executeUpdate();
+                    System.out.println(rows > 0 ? "Record deleted successfully." : "Record ID not found.");
+                }
+            } else if (choice == 3) {
+                String sql = "DELETE FROM SCRIM_SET WHERE scrim_id = ? AND scheduled_date > CURRENT_TIMESTAMP";
+                try (PreparedStatement pstmt = esql._connection.prepareStatement(sql)) {
+                    pstmt.setInt(1, id);
+                    int rows = pstmt.executeUpdate();
+                    if (rows > 0) {
+                        System.out.println("Scheduled Scrim Set " + id + " cancelled and deleted.");
+                    } else {
+                        System.out.println("Cancellation blocked: Scrim ID " + id + " does not exist or has already started/passed.");
+                    }
+                }
+            } else {
+                System.out.println("Invalid delete option.");
             }
         } catch (SQLException ex) {
             handleSqlError(ex);
         }
     }
 
-    // 6. Insert Map Hero Ban/Protect (Tests PL/pgSQL Trigger)
+    // Insert Map Hero Ban/Protect (Tests PL/pgSQL Trigger)
     public static void insertDraftAction(EmbeddedSQL esql) {
         String sql = "INSERT INTO MAP_HERO_ACTION (game_id, faction_id, hero_id, action_type, action_order) VALUES (?, ?, ?, ?, ?)";
         try (PreparedStatement pstmt = esql._connection.prepareStatement(sql)) {
@@ -385,6 +408,186 @@ public class EmbeddedSQL {
             handleSqlError(ex);
         } catch (Exception e) {
             System.err.println(e.getMessage());
+        }
+    }
+
+    // Schedule / Log Scrim Set (Tests chk_distinct_factions and FK constraints)
+    public static void scheduleScrimSet(EmbeddedSQL esql) {
+        String sql = "INSERT INTO SCRIM_SET (ruleset_id, scheduled_date, host_faction_id, opponent_faction_id, total_games, notes) " +
+                     "VALUES (?, ?, ?, ?, ?, ?) RETURNING scrim_id, (scheduled_date <= CURRENT_TIMESTAMP) AS is_past";
+        try (PreparedStatement pstmt = esql._connection.prepareStatement(sql)) {
+            int rulesetId = readInt("\tRuleset ID (e.g., 1 = Standard Draft, 2 = Double Ban): ");
+            String dateStr = readString("\tScheduled Date & Time (YYYY-MM-DD HH:MM:SS): ");
+            int hostId = readInt("\tHost Faction ID: ");
+            int oppId = readInt("\tOpponent Faction ID: ");
+            int totalGames = readInt("\tTotal Games in Series (e.g., 3 or 5): ");
+            String notes = readString("\tNotes (optional): ");
+
+            java.sql.Timestamp ts;
+            try {
+                ts = java.sql.Timestamp.valueOf(dateStr);
+            } catch (IllegalArgumentException iae) {
+                System.out.println("Validation Error: Date must follow format YYYY-MM-DD HH:MM:SS (e.g., 2026-12-15 18:00:00).");
+                return;
+            }
+
+            pstmt.setInt(1, rulesetId);
+            pstmt.setTimestamp(2, ts);
+            pstmt.setInt(3, hostId);
+            pstmt.setInt(4, oppId);
+            pstmt.setInt(5, totalGames);
+            pstmt.setString(6, notes.isEmpty() ? null : notes);
+
+            try (ResultSet rs = pstmt.executeQuery()) {
+                if (rs.next()) {
+                    int newId = rs.getInt("scrim_id");
+                    boolean isPast = rs.getBoolean("is_past");
+                    if (isPast) {
+                        System.out.println("Scrim Set logged! Assigned Scrim ID: " + newId);
+                    } else {
+                        System.out.println("Scrim Set scheduled! Assigned Scrim ID: " + newId);
+                    }
+                }
+            }
+        } catch (SQLException ex) {
+            handleSqlError(ex);
+        } catch (Exception e) {
+            System.err.println(e.getMessage());
+        }
+    }
+
+    // View Scrim Sets (Optional filter by Faction ID)
+   public static void viewScrimSets(EmbeddedSQL esql) {
+        try {
+            String factionInput = readString("\tFilter by Faction ID (leave blank for all): ");
+            boolean hasFilter = !factionInput.isEmpty();
+            int factionId = 0;
+            if (hasFilter) {
+                try {
+                    factionId = Integer.parseInt(factionInput);
+                } catch (NumberFormatException nfe) {
+                    System.out.println("Invalid Faction ID. Please enter a number or leave blank.");
+                    return;
+                }
+            }
+
+            String sql = "SELECT ss.scrim_id, " +
+                         "TO_CHAR(ss.scheduled_date, 'YYYY-MM-DD HH24:MI') AS scheduled_time, " +
+                         "h.tag AS host, o.tag AS opponent, " +
+                         "r.format_name AS ruleset, " +
+                         "SUM(CASE WHEN mg.winning_faction_id = ss.host_faction_id THEN 1 ELSE 0 END) || '-' || " +
+                         "SUM(CASE WHEN mg.winning_faction_id = ss.opponent_faction_id THEN 1 ELSE 0 END) AS score, " +
+                         "CASE " +
+                         "  WHEN SUM(CASE WHEN mg.winning_faction_id = ss.host_faction_id THEN 1 ELSE 0 END) > ss.total_games / 2 THEN h.tag " +
+                         "  WHEN SUM(CASE WHEN mg.winning_faction_id = ss.opponent_faction_id THEN 1 ELSE 0 END) > ss.total_games / 2 THEN o.tag " +
+                         "  WHEN COUNT(mg.winning_faction_id) < ss.total_games THEN 'IN PROGRESS' " +
+                         "  WHEN SUM(CASE WHEN mg.winning_faction_id = ss.host_faction_id THEN 1 ELSE 0 END) > " +
+                         "       SUM(CASE WHEN mg.winning_faction_id = ss.opponent_faction_id THEN 1 ELSE 0 END) THEN h.tag " +
+                         "  WHEN SUM(CASE WHEN mg.winning_faction_id = ss.opponent_faction_id THEN 1 ELSE 0 END) > " +
+                         "       SUM(CASE WHEN mg.winning_faction_id = ss.host_faction_id THEN 1 ELSE 0 END) THEN o.tag " +
+                         "  ELSE 'TIED' " +
+                         "END AS winner, " +
+                         "COUNT(mg.game_id) || '/' || ss.total_games AS maps_logged, " +
+                         "COALESCE(ss.notes, '') AS notes " +
+                         "FROM SCRIM_SET ss " +
+                         "JOIN FACTION h ON ss.host_faction_id = h.faction_id " +
+                         "JOIN FACTION o ON ss.opponent_faction_id = o.faction_id " +
+                         "JOIN TOURNAMENT_RULESET r ON ss.ruleset_id = r.ruleset_id " +
+                         "LEFT JOIN MAP_GAME mg ON ss.scrim_id = mg.scrim_id " +
+                         (hasFilter ? "WHERE ss.host_faction_id = ? OR ss.opponent_faction_id = ? " : "") +
+                         "GROUP BY ss.scrim_id, ss.scheduled_date, h.tag, o.tag, r.format_name, ss.total_games, ss.notes " +
+                         "ORDER BY ss.scheduled_date DESC";
+
+            try (PreparedStatement pstmt = esql._connection.prepareStatement(sql)) {
+                if (hasFilter) {
+                    pstmt.setInt(1, factionId);
+                    pstmt.setInt(2, factionId);
+                }
+                int rowCount = esql.executePreparedQuery(pstmt);
+                System.out.println("total row(s): " + rowCount);
+            }
+        } catch (SQLException ex) {
+            handleSqlError(ex);
+        } catch (Exception e) {
+            System.err.println(e.getMessage());
+        }
+    }
+
+    // Log Completed Map Game for a Past Scrim Set
+    public static void logMapGame(EmbeddedSQL esql) {
+        String checkScrimSql = "SELECT ss.host_faction_id, ss.opponent_faction_id, ss.total_games, " +
+                               "(ss.scheduled_date <= CURRENT_TIMESTAMP) AS is_past, " +
+                               "(SELECT COUNT(*) FROM MAP_GAME mg WHERE mg.scrim_id = ss.scrim_id) AS logged_count " +
+                               "FROM SCRIM_SET ss WHERE ss.scrim_id = ?";
+        String insertMapSql = "INSERT INTO MAP_GAME (scrim_id, map_id, game_number, winning_faction_id, duration_seconds) " +
+                              "VALUES (?, ?, ?, ?, ?) RETURNING game_id";
+
+        try {
+            int scrimId = readInt("\tScrim ID (must be a past scrim): ");
+
+            int hostId;
+            int oppId;
+            int totalGames;
+            boolean isPast;
+            int loggedCount;
+
+            try (PreparedStatement psCheck = esql._connection.prepareStatement(checkScrimSql)) {
+                psCheck.setInt(1, scrimId);
+                try (ResultSet rs = psCheck.executeQuery()) {
+                    if (!rs.next()) {
+                        System.out.println("Validation Error: Scrim ID " + scrimId + " does not exist.");
+                        return;
+                    }
+                    hostId = rs.getInt("host_faction_id");
+                    oppId = rs.getInt("opponent_faction_id");
+                    totalGames = rs.getInt("total_games");
+                    isPast = rs.getBoolean("is_past");
+                    loggedCount = rs.getInt("logged_count");
+                }
+            }
+
+            if (!isPast) {
+                System.out.println("Validation Error: Cannot log a map for a future scrim set (scheduled_date must be in the past).");
+                return;
+            }
+            if (loggedCount >= totalGames) {
+                System.out.println("Validation Error: All " + totalGames + " games for Scrim ID " + scrimId + " have already been logged.");
+                return;
+            }
+
+            int gameNumber = loggedCount + 1;
+            System.out.println("\tLogging Game #" + gameNumber + " of " + totalGames +
+                               " (Host Faction ID: " + hostId + ", Opponent Faction ID: " + oppId + ")");
+
+            int mapId = readInt("\tMap ID: ");
+            int winnerId = readInt("\tWinning Faction ID (" + hostId + " or " + oppId + "): ");
+            int durationSec = readInt("\tDuration in Seconds (e.g., 600): ");
+
+            if (winnerId != hostId && winnerId != oppId) {
+                System.out.println("Validation Error: Winning Faction ID must be either Host (" + hostId + ") or Opponent (" + oppId + ").");
+                return;
+            }
+            if (durationSec <= 0) {
+                System.out.println("Validation Error: Duration must be greater than 0 seconds.");
+                return;
+            }
+
+            try (PreparedStatement psInsert = esql._connection.prepareStatement(insertMapSql)) {
+                psInsert.setInt(1, scrimId);
+                psInsert.setInt(2, mapId);
+                psInsert.setInt(3, gameNumber);
+                psInsert.setInt(4, winnerId);
+                psInsert.setInt(5, durationSec);
+
+                try (ResultSet rs = psInsert.executeQuery()) {
+                    if (rs.next()) {
+                        System.out.println("Map Game logged! Assigned Game ID: " + rs.getInt(1) +
+                                           " (" + gameNumber + "/" + totalGames + " complete)");
+                    }
+                }
+            }
+        } catch (SQLException ex) {
+            handleSqlError(ex);
         }
     }
 
