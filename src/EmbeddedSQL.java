@@ -1,7 +1,7 @@
 /*
- * RivalsScrimDB Java Console Interface
- * CS 166 - University of California, Riverside
- * Target DBMS: PostgreSQL
+- RivalsScrimDB Java Console Interface
+- CS 166 - University of California, Riverside
+- Target DBMS: PostgreSQL
  */
 
 import java.io.BufferedReader;
@@ -35,74 +35,102 @@ public class EmbeddedSQL {
     }
 
     public int executePreparedQuery(PreparedStatement pstmt) throws SQLException {
-            try (ResultSet rs = pstmt.executeQuery()) {
-                ResultSetMetaData rsmd = rs.getMetaData();
-                int numCol = rsmd.getColumnCount();
-    
-                String[] headers = new String[numCol];
-                int[] widths = new int[numCol];
+        try (ResultSet rs = pstmt.executeQuery()) {
+            ResultSetMetaData rsmd = rs.getMetaData();
+            int numCol = rsmd.getColumnCount();
+
+            String[] headers = new String[numCol];
+            int[] widths = new int[numCol];
+            for (int i = 0; i < numCol; i++) {
+                headers[i] = rsmd.getColumnLabel(i + 1);
+                widths[i] = headers[i].length();
+            }
+
+            List<String[]> rows = new ArrayList<>();
+            while (rs.next()) {
+                String[] row = new String[numCol];
                 for (int i = 0; i < numCol; i++) {
-                    headers[i] = rsmd.getColumnLabel(i + 1);
-                    widths[i] = headers[i].length();
-                }
-    
-                List<String[]> rows = new ArrayList<>();
-                while (rs.next()) {
-                    String[] row = new String[numCol];
-                    for (int i = 0; i < numCol; i++) {
-                        String val = rs.getString(i + 1);
-                        if (val == null) {
-                            val = "NULL";
-                        }
-                        row[i] = val;
-                        if (val.length() > widths[i]) {
-                            widths[i] = val.length();
-                        }
+                    String val = rs.getString(i + 1);
+                    if (val == null) {
+                        val = "NULL";
                     }
-                    rows.add(row);
+                    row[i] = val;
+                    if (val.length() > widths[i]) {
+                        widths[i] = val.length();
+                    }
                 }
-    
-                if (rows.isEmpty()) {
-                    System.out.println("(No matching rows found)");
-                    return 0;
-                }
-    
-                int totalWidth = 0;
-                for (int w : widths) {
-                    totalWidth += w + 3;
-                }
-                String divider = new String(new char[Math.max(0, totalWidth - 3)]).replace('\0', '-');
-    
-                System.out.println(divider);
+                rows.add(row);
+            }
+
+            if (rows.isEmpty()) {
+                System.out.println("(No matching rows found)");
+                return 0;
+            }
+
+            int totalWidth = 0;
+            for (int w : widths) {
+                totalWidth += w + 3;
+            }
+            String divider = new String(new char[Math.max(0, totalWidth - 3)]).replace('\0', '-');
+
+            System.out.println(divider);
+            for (int i = 0; i < numCol; i++) {
+                System.out.printf("%-" + (widths[i] + 3) + "s", headers[i]);
+            }
+            System.out.println();
+            System.out.println(divider);
+
+            for (String[] row : rows) {
                 for (int i = 0; i < numCol; i++) {
-                    System.out.printf("%-" + (widths[i] + 3) + "s", headers[i]);
+                    System.out.printf("%-" + (widths[i] + 3) + "s", row[i]);
                 }
                 System.out.println();
-                System.out.println(divider);
-    
-                for (String[] row : rows) {
-                    for (int i = 0; i < numCol; i++) {
-                        System.out.printf("%-" + (widths[i] + 3) + "s", row[i]);
-                    }
-                    System.out.println();
-                }
-                System.out.println(divider);
-    
-                return rows.size();
             }
+            System.out.println(divider);
+
+            return rows.size();
+        }
     }
 
     public static void handleSqlError(SQLException ex) {
         String state = ex.getSQLState();
-        System.err.println("\n[DATABASE INTEGRITY ERROR]");
-        if ("23505".equals(state)) {
-            System.err.println("Duplicate Record Violation: A record with that unique key already exists.");
-        } else if ("23503".equals(state)) {
-            System.err.println("Referential Integrity Violation: Referenced ID does not exist, or record is still referenced by active rosters/matches.");
-        } else if ("23514".equals(state)) {
-            System.err.println("Check Constraint Violation: Value violates allowed domain rules (role, non-negative stats, or distinct factions).");
+        String message = ex.getMessage();
+        String error = (message == null) ? "" : message.toLowerCase();
+
+        System.err.println("\n[DATABASE ERROR]");
+
+        if ("23503".equals(state) || error.contains("foreign key")) {
+            System.err.println("Foreign Key / Referential Integrity Violation:");
+            System.err.println("A referenced ID does not exist, or the record is still referenced by active matches/players.");
+            System.err.println("Details: " + message);
+
+        } else if ("23505".equals(state) || error.contains("unique constraint")) {
+            System.err.println("Duplicate Entry:");
+            System.err.println("A record with that unique identifier already exists.");
+            System.err.println("Details: " + message);
+
+        } else if ("23514".equals(state) ||
+                error.contains("check constraint") ||
+                error.contains("violates check")) {
+
+            if (error.contains("primary_role")) {
+                System.err.println("Invalid Player Role:");
+                System.err.println("The role must be exactly one of: Vanguard, Duelist, or Strategist.");
+            } else if (error.contains("chk_distinct_factions")) {
+                System.err.println("Invalid Scrim Matchup:");
+                System.err.println("Host Faction ID and Opponent Faction ID must be two different factions.");
+            } else {
+                System.err.println("Invalid Input:");
+                System.err.println("One or more values do not meet the database requirements.");
+                System.err.println("Details: " + message);
+            }
+
+        } else if ("23502".equals(state) || error.contains("not-null constraint")) {
+            System.err.println("Missing Required Information:");
+            System.err.println("A required field cannot be left empty.");
+
         } else {
-            System.err.println("Database Rule / Trigger Violation: " + ex.getMessage());
+            System.err.println("Database Error (SQLState " + state + "): " + message);
         }
     }
 
@@ -134,13 +162,13 @@ public class EmbeddedSQL {
                 System.out.println("\nMAIN MENU — RivalsScrimDB");
                 System.out.println("-------------------------");
                 System.out.println("--- CRUD OPERATIONS ---");
-                System.out.println(" 1. Register New Faction + Initial Captain ");
+                System.out.println(" 1. Register New Faction + Initial Captain");
                 System.out.println(" 2. Insert New Player into Faction");
-                System.out.println(" 3. Search Players by Name/Role");
+                System.out.println(" 3. Search Players by Name / Role");
                 System.out.println(" 4. Update Player Role or Faction Transfer");
-                System.out.println(" 5. Delete Record");
-                System.out.println(" 6. Log Map Hero Ban/Protect");
-                System.out.println(" 7. Schedule/Log Scrim-Set");
+                System.out.println(" 5. Delete Player, Faction, or Future Scrim");
+                System.out.println(" 6. Log Map Hero Ban / Protect");
+                System.out.println(" 7. Schedule / Log New Scrim Set");
                 System.out.println(" 8. View Scrim Sets");
                 System.out.println(" 9. Log Completed Map Game (Past Scrim)");
                 System.out.println("--- ANALYTICAL REPORTS ---");
@@ -333,19 +361,66 @@ public class EmbeddedSQL {
         }
     }
 
-    // Update Player
+    // Update Player (with teammate lookup table & current info preview)
     public static void updatePlayer(EmbeddedSQL esql) {
-        String sql = "UPDATE PLAYER SET primary_role = ?, faction_id = ? WHERE player_id = ?";
-        try (PreparedStatement pstmt = esql._connection.prepareStatement(sql)) {
-            int playerId = readInt("\tEnter Player ID to update: ");
-            String newRole = readString("\tEnter New Role (Vanguard/Duelist/Strategist): ");
-            int newFactionId = readInt("\tEnter New Faction ID: ");
+        String selectSql = "SELECT player_id, in_game_name, primary_role, faction_id FROM PLAYER ORDER BY player_id";
 
-            pstmt.setString(1, newRole);
-            pstmt.setInt(2, newFactionId);
-            pstmt.setInt(3, playerId);
-            int rows = pstmt.executeUpdate();
-            System.out.println(rows > 0 ? "Player updated successfully!" : "No player found with ID " + playerId);
+        try (PreparedStatement selectStmt = esql._connection.prepareStatement(selectSql);
+             ResultSet rs = selectStmt.executeQuery()) {
+
+            System.out.println("\n--- UPDATE PLAYER ---");
+            System.out.println("Available Players:\n");
+            System.out.printf("%-8s %-25s %-15s %-12s%n",
+                            "ID", "Player Name", "Current Role", "Faction ID");
+            System.out.println("------------------------------------------------------------");
+
+            while (rs.next()) {
+                System.out.printf("%-8d %-25s %-15s %-12d%n",
+                    rs.getInt("player_id"),
+                    rs.getString("in_game_name"),
+                    rs.getString("primary_role"),
+                    rs.getInt("faction_id"));
+            }
+        } catch (SQLException ex) {
+            handleSqlError(ex);
+            return;
+        }
+
+        try {
+            int playerId = readInt("\nEnter Player ID to update: ");
+
+            String playerSql = "SELECT primary_role, faction_id FROM PLAYER WHERE player_id = ?";
+            String currentRole;
+            int currentFactionId;
+
+            try (PreparedStatement playerStmt = esql._connection.prepareStatement(playerSql)) {
+                playerStmt.setInt(1, playerId);
+                try (ResultSet rs = playerStmt.executeQuery()) {
+                    if (!rs.next()) {
+                        System.out.println("No player found with ID " + playerId);
+                        return;
+                    }
+                    currentRole = rs.getString("primary_role");
+                    currentFactionId = rs.getInt("faction_id");
+                }
+            }
+
+            System.out.println("\nCurrent Role: " + currentRole);
+            System.out.println("Current Faction ID: " + currentFactionId);
+
+            String newRole = readString("\nEnter New Role (Vanguard/Duelist/Strategist): ");
+            int newFactionId = readInt("Enter New Faction ID: ");
+            System.out.println();
+
+            String updateSql = "UPDATE PLAYER SET primary_role = ?, faction_id = ? WHERE player_id = ?";
+            try (PreparedStatement updateStmt = esql._connection.prepareStatement(updateSql)) {
+                updateStmt.setString(1, newRole);
+                updateStmt.setInt(2, newFactionId);
+                updateStmt.setInt(3, playerId);
+
+                int rows = updateStmt.executeUpdate();
+                System.out.println(rows > 0 ? "Player updated successfully!" : "No player found with ID " + playerId);
+            }
         } catch (SQLException ex) {
             handleSqlError(ex);
         } catch (Exception e) {
@@ -353,11 +428,73 @@ public class EmbeddedSQL {
         }
     }
 
-    // Delete Record (Demonstrates ON DELETE RESTRICT)
+    // Delete Record (Player, Faction, or Future Scheduled Scrim Set)
     public static void deleteRecord(EmbeddedSQL esql) {
         try {
             int choice = readInt("\tDelete (1) Player, (2) Faction, or (3) Scheduled Scrim Set? ");
-            int id = readInt("\tEnter Target ID to delete: ");
+
+            if (choice == 1) {
+                String selectSql = "SELECT player_id, in_game_name, primary_role, faction_id FROM PLAYER ORDER BY player_id";
+                try (PreparedStatement selectStmt = esql._connection.prepareStatement(selectSql);
+                     ResultSet rs = selectStmt.executeQuery()) {
+
+                    System.out.println("\n--- AVAILABLE PLAYERS ---");
+                    System.out.printf("%-8s %-25s %-15s %-12s%n",
+                        "ID", "Player Name", "Role", "Faction ID");
+                    System.out.println("------------------------------------------------------------");
+
+                    while (rs.next()) {
+                        System.out.printf("%-8d %-25s %-15s %-12d%n",
+                            rs.getInt("player_id"),
+                            rs.getString("in_game_name"),
+                            rs.getString("primary_role"),
+                            rs.getInt("faction_id"));
+                    }
+                }
+            } else if (choice == 2) {
+                String selectSql = "SELECT faction_id, team_name FROM FACTION ORDER BY faction_id";
+                try (PreparedStatement selectStmt = esql._connection.prepareStatement(selectSql);
+                     ResultSet rs = selectStmt.executeQuery()) {
+
+                    System.out.println("\n--- AVAILABLE FACTIONS ---");
+                    System.out.printf("%-12s %-30s%n", "Faction ID", "Team Name");
+                    System.out.println("------------------------------------------");
+
+                    while (rs.next()) {
+                        System.out.printf("%-12d %-30s%n",
+                            rs.getInt("faction_id"),
+                            rs.getString("team_name"));
+                    }
+                }
+            } else if (choice == 3) {
+                String selectSql = "SELECT ss.scrim_id, TO_CHAR(ss.scheduled_date, 'YYYY-MM-DD HH24:MI') AS sched_time, " +
+                                   "h.tag AS host, o.tag AS opponent " +
+                                   "FROM SCRIM_SET ss " +
+                                   "JOIN FACTION h ON ss.host_faction_id = h.faction_id " +
+                                   "JOIN FACTION o ON ss.opponent_faction_id = o.faction_id " +
+                                   "WHERE ss.scheduled_date > CURRENT_TIMESTAMP " +
+                                   "ORDER BY ss.scheduled_date ASC";
+                try (PreparedStatement selectStmt = esql._connection.prepareStatement(selectSql);
+                     ResultSet rs = selectStmt.executeQuery()) {
+
+                    System.out.println("\n--- CANCELLABLE FUTURE SCRIM SETS ---");
+                    System.out.printf("%-10s %-20s %-10s %-10s%n", "Scrim ID", "Scheduled Time", "Host", "Opponent");
+                    System.out.println("----------------------------------------------------");
+
+                    while (rs.next()) {
+                        System.out.printf("%-10d %-20s %-10s %-10s%n",
+                            rs.getInt("scrim_id"),
+                            rs.getString("sched_time"),
+                            rs.getString("host"),
+                            rs.getString("opponent"));
+                    }
+                }
+            } else {
+                System.out.println("Invalid choice. Please select 1, 2, or 3.");
+                return;
+            }
+
+            int id = readInt("\nEnter Target ID to delete: ");
 
             if (choice == 1 || choice == 2) {
                 String sql = (choice == 1)
@@ -368,7 +505,7 @@ public class EmbeddedSQL {
                     int rows = pstmt.executeUpdate();
                     System.out.println(rows > 0 ? "Record deleted successfully." : "Record ID not found.");
                 }
-            } else if (choice == 3) {
+            } else {
                 String sql = "DELETE FROM SCRIM_SET WHERE scrim_id = ? AND scheduled_date > CURRENT_TIMESTAMP";
                 try (PreparedStatement pstmt = esql._connection.prepareStatement(sql)) {
                     pstmt.setInt(1, id);
@@ -379,39 +516,148 @@ public class EmbeddedSQL {
                         System.out.println("Cancellation blocked: Scrim ID " + id + " does not exist or has already started/passed.");
                     }
                 }
-            } else {
-                System.out.println("Invalid delete option.");
             }
         } catch (SQLException ex) {
             handleSqlError(ex);
         }
     }
 
-    // Insert Map Hero Ban/Protect (Tests PL/pgSQL Trigger)
+    // Insert Map Hero Ban/Protect (with teammate lookup tables & draft quota status)
     public static void insertDraftAction(EmbeddedSQL esql) {
-        String sql = "INSERT INTO MAP_HERO_ACTION (game_id, faction_id, hero_id, action_type, action_order) VALUES (?, ?, ?, ?, ?)";
-        try (PreparedStatement pstmt = esql._connection.prepareStatement(sql)) {
-            int gameId = readInt("\tGame ID: ");
-            int factionId = readInt("\tFaction ID: ");
-            int heroId = readInt("\tHero ID: ");
-            String type = readString("\tAction Type (BAN/PROTECT): ").toUpperCase();
+        try {
+            String gameSql = "SELECT mg.game_id, mg.scrim_id, mg.game_number, mg.map_id, tr.format_name, tr.bans_per_team, tr.protects_per_team " +
+                             "FROM MAP_GAME mg JOIN SCRIM_SET ss ON mg.scrim_id = ss.scrim_id " +
+                             "JOIN TOURNAMENT_RULESET tr ON ss.ruleset_id = tr.ruleset_id ORDER BY mg.game_id";
+
+            try (PreparedStatement stmt = esql._connection.prepareStatement(gameSql); ResultSet rs = stmt.executeQuery()) {
+                System.out.println("\n--- AVAILABLE GAMES ---");
+                System.out.printf("%-8s %-8s %-10s %-8s %-20s %-8s %-12s%n",
+                    "Game ID", "Scrim", "Game No.", "Map ID", "Draft Format", "Max BAN", "Max PROTECT");
+
+                while (rs.next()) {
+                    System.out.printf("%-8d %-8d %-10d %-8d %-20s %-8d %-12d%n",
+                        rs.getInt("game_id"), rs.getInt("scrim_id"), rs.getInt("game_number"),
+                        rs.getInt("map_id"), rs.getString("format_name"),
+                        rs.getInt("bans_per_team"), rs.getInt("protects_per_team"));
+                }
+            }
+
+            String factionSql = "SELECT faction_id, team_name FROM FACTION ORDER BY faction_id";
+            try (PreparedStatement stmt = esql._connection.prepareStatement(factionSql); ResultSet rs = stmt.executeQuery()) {
+                System.out.println("\n--- AVAILABLE FACTIONS ---");
+                System.out.printf("%-12s %-30s%n", "Faction ID", "Team Name");
+
+                while (rs.next()) {
+                    System.out.printf("%-12d %-30s%n", rs.getInt("faction_id"), rs.getString("team_name"));
+                }
+            }
+
+            String heroSql = "SELECT hero_id, hero_name, role FROM HERO ORDER BY hero_id";
+            try (PreparedStatement stmt = esql._connection.prepareStatement(heroSql); ResultSet rs = stmt.executeQuery()) {
+                System.out.println("\n--- AVAILABLE HEROES ---");
+                System.out.printf("%-10s %-25s %-15s%n", "Hero ID", "Hero Name", "Role");
+
+                while (rs.next()) {
+                    System.out.printf("%-10d %-25s %-15s%n",
+                        rs.getInt("hero_id"), rs.getString("hero_name"), rs.getString("role"));
+                }
+            }
+
+            int gameId = readInt("\n\tGame ID: ");
+
+            String rulesSql = "SELECT tr.format_name, tr.bans_per_team, tr.protects_per_team " +
+                              "FROM MAP_GAME mg JOIN SCRIM_SET ss ON mg.scrim_id = ss.scrim_id " +
+                              "JOIN TOURNAMENT_RULESET tr ON ss.ruleset_id = tr.ruleset_id WHERE mg.game_id = ?";
+
+            int maxBans;
+            int maxProtects;
+
+            try (PreparedStatement stmt = esql._connection.prepareStatement(rulesSql)) {
+                stmt.setInt(1, gameId);
+                try (ResultSet rs = stmt.executeQuery()) {
+                    if (!rs.next()) {
+                        System.out.println("Game ID not found.");
+                        return;
+                    }
+                    maxBans = rs.getInt("bans_per_team");
+                    maxProtects = rs.getInt("protects_per_team");
+
+                    System.out.println("\n--- SELECTED GAME ---");
+                    System.out.println("Game ID: " + gameId);
+                    System.out.println("Draft Format: " + rs.getString("format_name"));
+                    System.out.println("Bans allowed per team: " + maxBans);
+                    System.out.println("Protects allowed per team: " + maxProtects);
+                }
+            }
+
+            int factionId = readInt("\n\tFaction ID: ");
+
+            String countSql = "SELECT action_type, COUNT(*) AS total FROM MAP_HERO_ACTION WHERE game_id = ? AND faction_id = ? GROUP BY action_type";
+            int bansUsed = 0;
+            int protectsUsed = 0;
+
+            try (PreparedStatement stmt = esql._connection.prepareStatement(countSql)) {
+                stmt.setInt(1, gameId);
+                stmt.setInt(2, factionId);
+                try (ResultSet rs = stmt.executeQuery()) {
+                    while (rs.next()) {
+                        if ("BAN".equalsIgnoreCase(rs.getString("action_type"))) bansUsed = rs.getInt("total");
+                        if ("PROTECT".equalsIgnoreCase(rs.getString("action_type"))) protectsUsed = rs.getInt("total");
+                    }
+                }
+            }
+
+            int bansRemaining = maxBans - bansUsed;
+            int protectsRemaining = maxProtects - protectsUsed;
+
+            System.out.println("\n--- FACTION DRAFT STATUS ---");
+            System.out.println("BANs used: " + bansUsed + " / " + maxBans);
+            System.out.println("BANs remaining: " + bansRemaining);
+            System.out.println("PROTECTs used: " + protectsUsed + " / " + maxProtects);
+            System.out.println("PROTECTs remaining: " + protectsRemaining);
+
+            System.out.println("\nYou can still:");
+            if (bansRemaining > 0) System.out.println("- BAN " + bansRemaining + " more hero(es)");
+            if (protectsRemaining > 0) System.out.println("- PROTECT " + protectsRemaining + " more hero(es)");
+            if (bansRemaining <= 0 && protectsRemaining <= 0) System.out.println("- No more draft actions are available.");
+
+            int heroId = readInt("\n\tHero ID: ");
+            String type = readString("\tAction Type (BAN/PROTECT): ").trim().toUpperCase();
             int order = readInt("\tAction Order (1, 2, ...): ");
 
-            pstmt.setInt(1, gameId);
-            pstmt.setInt(2, factionId);
-            pstmt.setInt(3, heroId);
-            pstmt.setString(4, type);
-            pstmt.setInt(5, order);
-            pstmt.executeUpdate();
-            System.out.println("Draft action recorded!");
+            if (!type.equals("BAN") && !type.equals("PROTECT")) {
+                System.out.println("Invalid action type. Enter BAN or PROTECT.");
+                return;
+            }
+
+            if (type.equals("BAN") && bansRemaining <= 0) {
+                System.out.println("BAN limit reached. This faction cannot ban another hero.");
+                return;
+            }
+
+            if (type.equals("PROTECT") && protectsRemaining <= 0) {
+                System.out.println("PROTECT limit reached. This faction cannot protect another hero.");
+                return;
+            }
+
+            String insertSql = "INSERT INTO MAP_HERO_ACTION (game_id, faction_id, hero_id, action_type, action_order) VALUES (?, ?, ?, ?, ?)";
+            try (PreparedStatement pstmt = esql._connection.prepareStatement(insertSql)) {
+                pstmt.setInt(1, gameId);
+                pstmt.setInt(2, factionId);
+                pstmt.setInt(3, heroId);
+                pstmt.setString(4, type);
+                pstmt.setInt(5, order);
+                pstmt.executeUpdate();
+                System.out.println("\nDraft action recorded successfully!");
+            }
         } catch (SQLException ex) {
             handleSqlError(ex);
         } catch (Exception e) {
-            System.err.println(e.getMessage());
+            System.err.println("Unable to record draft action: " + e.getMessage());
         }
     }
 
-    // Schedule / Log Scrim Set (Tests chk_distinct_factions and FK constraints)
+    // Schedule / Log Scrim Set
     public static void scheduleScrimSet(EmbeddedSQL esql) {
         String sql = "INSERT INTO SCRIM_SET (ruleset_id, scheduled_date, host_faction_id, opponent_faction_id, total_games, notes) " +
                      "VALUES (?, ?, ?, ?, ?, ?) RETURNING scrim_id, (scheduled_date <= CURRENT_TIMESTAMP) AS is_past";
@@ -456,8 +702,8 @@ public class EmbeddedSQL {
         }
     }
 
-    // View Scrim Sets (Optional filter by Faction ID)
-   public static void viewScrimSets(EmbeddedSQL esql) {
+    // View Scrim Sets with Series Score & Winner
+    public static void viewScrimSets(EmbeddedSQL esql) {
         try {
             String factionInput = readString("\tFilter by Faction ID (leave blank for all): ");
             boolean hasFilter = !factionInput.isEmpty();
